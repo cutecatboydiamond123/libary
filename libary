@@ -5724,6 +5724,145 @@
 				})
 			-- 
 
+
+			-- ── Right-click context menu ─────────────────────────────────────────
+			if not library.prioritized_players then
+				library.prioritized_players = {}
+			end
+
+			local _ctx_spectating = nil  -- player name currently spectated
+			local _ctx_target     = nil  -- player name the context menu is for
+
+			local ctx_gui = Instance.new("ScreenGui")
+			ctx_gui.Parent       = gethui()
+			ctx_gui.DisplayOrder = 99999
+			ctx_gui.ResetOnSpawn = false
+			ctx_gui.Name         = ""
+
+			local ctx_bg = library:create("Frame", {
+				Parent           = ctx_gui,
+				Size             = dim2(0, 158, 0, 0),
+				AutomaticSize    = Enum.AutomaticSize.Y,
+				Position         = dim2(0, 0, 0, 0),
+				BackgroundColor3 = themes.preset.outline,
+				BorderSizePixel  = 0,
+				Visible          = false,
+				ZIndex           = 100,
+			})
+			library:apply_theme(ctx_bg, "outline", "BackgroundColor3")
+
+			local ctx_inner = library:create("Frame", {
+				Parent           = ctx_bg,
+				Position         = dim2(0, 1, 0, 1),
+				Size             = dim2(1, -2, 1, -2),
+				BackgroundColor3 = themes.preset.inline,
+				BorderSizePixel  = 0,
+				ZIndex           = 101,
+			})
+			library:apply_theme(ctx_inner, "inline", "BackgroundColor3")
+
+			library:create("UIListLayout", {
+				Parent    = ctx_inner,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding   = dim(0, 1),
+			})
+
+			local function _ctx_make_btn(txt)
+				local btn = library:create("TextButton", {
+					Parent                 = ctx_inner,
+					Size                   = dim2(1, 0, 0, 22),
+					BackgroundColor3       = themes.preset.low_contrast,
+					BackgroundTransparency = 0.25,
+					BorderSizePixel        = 0,
+					FontFace               = library.font,
+					TextColor3             = themes.preset.text,
+					Text                   = "  " .. txt,
+					TextSize               = 12,
+					TextXAlignment         = Enum.TextXAlignment.Left,
+					ZIndex                 = 102,
+				})
+				library:apply_theme(btn, "text", "TextColor3")
+				btn.MouseEnter:Connect(function()
+					library:tween(btn, {BackgroundTransparency = 0})
+				end)
+				btn.MouseLeave:Connect(function()
+					library:tween(btn, {BackgroundTransparency = 0.25})
+				end)
+				return btn
+			end
+
+			local _ctx_btn_spec = _ctx_make_btn("Spectate")
+			local _ctx_btn_prio = _ctx_make_btn("Prioritize")
+			local _ctx_btn_tp   = _ctx_make_btn("Teleport to Player")
+
+			_ctx_btn_spec.MouseButton1Click:Connect(function()
+				ctx_bg.Visible = false
+				if not _ctx_target then return end
+				local player = players:FindFirstChild(_ctx_target)
+				if _ctx_spectating == _ctx_target then
+					_ctx_spectating = nil
+					if lp.Character then
+						local hum = lp.Character:FindFirstChildOfClass("Humanoid")
+						camera.CameraSubject = hum or lp.Character:FindFirstChild("HumanoidRootPart")
+						camera.CameraType    = Enum.CameraType.Custom
+					end
+				else
+					if player and player.Character then
+						_ctx_spectating = _ctx_target
+						local hum = player.Character:FindFirstChildOfClass("Humanoid")
+						camera.CameraSubject = hum or player.Character:FindFirstChild("HumanoidRootPart")
+						camera.CameraType    = Enum.CameraType.Follow
+					end
+				end
+			end)
+
+			_ctx_btn_prio.MouseButton1Click:Connect(function()
+				ctx_bg.Visible = false
+				if not _ctx_target then return end
+				local path = library.playerlist_data[_ctx_target]
+				if library.prioritized_players[_ctx_target] then
+					library.prioritized_players[_ctx_target] = nil
+					if path and path.star_label then path.star_label.Visible = false end
+				else
+					library.prioritized_players[_ctx_target] = true
+					if path and path.star_label then path.star_label.Visible = true end
+				end
+			end)
+
+			_ctx_btn_tp.MouseButton1Click:Connect(function()
+				ctx_bg.Visible = false
+				if not _ctx_target then return end
+				local player = players:FindFirstChild(_ctx_target)
+				if player and player.Character then
+					local hrp = player.Character:FindFirstChild("HumanoidRootPart")
+					if hrp and lp.Character then
+						local my_hrp = lp.Character:FindFirstChild("HumanoidRootPart")
+						if my_hrp then
+							my_hrp.CFrame = hrp.CFrame + Vector3.new(3, 0, 0)
+						end
+					end
+				end
+			end)
+
+			library:connection(uis.InputBegan, function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+					ctx_bg.Visible = false
+				end
+			end)
+
+			local function _ctx_show(player_name)
+				_ctx_target = player_name
+				local is_spec = _ctx_spectating == player_name
+				local is_prio = library.prioritized_players[player_name] == true
+				_ctx_btn_spec.Text = "  " .. (is_spec and "Stop Spectating" or "Spectate")
+				_ctx_btn_prio.Text = "  " .. (is_prio and "Unpriorize ★" or "Prioritize")
+				local mx = clamp(mouse.X,             0, camera.ViewportSize.X - 161)
+				local my = clamp(mouse.Y - gui_offset, 0, camera.ViewportSize.Y - 74)
+				ctx_bg.Position = dim_offset(mx, my)
+				ctx_bg.Visible  = true
+			end
+			-- ──────────────────────────────────────────────────────────────────────
+
 			function cfg.create_player(player) 
 				library.playerlist_data[tostring(player)] = {}
 				local path = library.playerlist_data[tostring(player)]
@@ -5840,6 +5979,23 @@
 				path.line = line 
 				path.priority = "Neutral"
 				path.priority_text = priority_text
+
+				local star_label = library:create("TextLabel", {
+					Parent               = TextButton,
+					FontFace             = library.font,
+					TextColor3           = Color3.fromRGB(255, 215, 0),
+					Text                 = "★",
+					BorderSizePixel      = 0,
+					BackgroundTransparency = 1,
+					TextXAlignment       = Enum.TextXAlignment.Right,
+					AutomaticSize        = Enum.AutomaticSize.XY,
+					TextSize             = 12,
+					LayoutOrder          = -99,
+					Visible              = false,
+					BackgroundColor3     = Color3.fromRGB(255, 255, 255),
+				})
+				path.star_label = star_label
+
 				-- library.selected_player = players[tostring(player)]
 				
 				TextButton.MouseButton1Click:Connect(function()
@@ -5865,6 +6021,11 @@
 					end
 				end)
 
+				TextButton.MouseButton2Click:Connect(function()
+					if tostring(player) == lp.Name then return end
+					_ctx_show(tostring(player))
+				end)
+
 				return path 
 			end 
 
@@ -5882,10 +6043,22 @@
 			end 
 
 			function cfg.remove_player(player) 
-				local path = library.playerlist_data[tostring(player)]
-				path.instance:Destroy() 
-				path.line:Destroy() 
-				path = nil 
+				local name = tostring(player)
+				local path = library.playerlist_data[name]
+				if path then
+					path.instance:Destroy()
+					path.line:Destroy()
+					library.playerlist_data[name] = nil
+				end
+				library.prioritized_players[name] = nil
+				if _ctx_spectating == name then
+					_ctx_spectating = nil
+					if lp.Character then
+						local hum = lp.Character:FindFirstChildOfClass("Humanoid")
+						if hum then camera.CameraSubject = hum end
+						camera.CameraType = Enum.CameraType.Custom
+					end
+				end
 			end 
 
 			function library.prioritize(text) 
